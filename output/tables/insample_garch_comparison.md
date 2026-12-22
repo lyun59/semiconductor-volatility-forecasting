@@ -1,0 +1,20 @@
+|ticker |variance_model |distribution | loglik|    aic|    bic|leverage_term | leverage_coef| leverage_robust_p|best_aic_in_ticker |
+|:------|:--------------|:------------|------:|------:|------:|:-------------|-------------:|-----------------:|:------------------|
+|NVDA   |sGARCH         |norm         |   1113| -4.397| -4.355|NA            |            NA|                NA|FALSE              |
+|NVDA   |sGARCH         |sstd         |   1229| -4.848| -4.790|NA            |            NA|                NA|FALSE              |
+|NVDA   |gjrGARCH       |norm         |   1140| -4.502| -4.452|gamma1        |       0.90140|           0.24690|FALSE              |
+|NVDA   |gjrGARCH       |sstd         |   1230| -4.847| -4.780|gamma1        |      -0.03436|           0.16580|FALSE              |
+|NVDA   |eGARCH         |norm         |   1143| -4.512| -4.462|alpha1        |      -0.27380|           0.05857|FALSE              |
+|NVDA   |eGARCH         |sstd         |   1232| -4.859| -4.792|alpha1        |      -0.10250|           0.22990|TRUE               |
+|TSM    |sGARCH         |norm         |   1490| -5.877| -5.801|NA            |            NA|                NA|FALSE              |
+|TSM    |sGARCH         |sstd         |   1505| -5.928| -5.836|NA            |            NA|                NA|FALSE              |
+|TSM    |gjrGARCH       |norm         |   1490| -5.873| -5.790|gamma1        |       0.01017|           0.65000|FALSE              |
+|TSM    |gjrGARCH       |sstd         |   1505| -5.927| -5.826|gamma1        |       0.02641|           0.19260|FALSE              |
+|TSM    |eGARCH         |norm         |   1492| -5.881| -5.797|alpha1        |      -0.03647|           0.14610|FALSE              |
+|TSM    |eGARCH         |sstd         |   1506| -5.929| -5.829|alpha1        |      -0.03531|           0.05278|TRUE               |
+|MU     |sGARCH         |norm         |   1112| -4.392| -4.350|NA            |            NA|                NA|FALSE              |
+|MU     |sGARCH         |sstd         |   1129| -4.454| -4.395|NA            |            NA|                NA|FALSE              |
+|MU     |gjrGARCH       |norm         |   1117| -4.407| -4.357|gamma1        |       0.03193|           0.07645|FALSE              |
+|MU     |gjrGARCH       |sstd         |   1134| -4.469| -4.402|gamma1        |       0.05346|           0.00596|FALSE              |
+|MU     |eGARCH         |norm         |   1129| -4.455| -4.404|alpha1        |      -0.08279|           0.00000|FALSE              |
+|MU     |eGARCH         |sstd         |   1141| -4.495| -4.428|alpha1        |      -0.07053|           0.00000|TRUE               |

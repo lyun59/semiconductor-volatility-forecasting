@@ -1,0 +1,14 @@
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# macOS
+.DS_Store
+
+# Yahoo Finance raw prices (not redistributable) and intermediate caches.
+# Run `Rscript run_all.R` to rebuild them.
+data/raw/
+output/cache/
+

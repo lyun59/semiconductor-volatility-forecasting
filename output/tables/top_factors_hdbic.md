@@ -1,0 +1,26 @@
+|ticker | rank|factor        | share_of_days|
+|:------|----:|:-------------|-------------:|
+|NVDA   |    1|NASDAQ_Lag1   |       0.24320|
+|NVDA   |    2|WTI_Lag4      |       0.15820|
+|NVDA   |    3|CPI_Event     |       0.11000|
+|NVDA   |    4|NVDA_VOL_Lag1 |       0.09915|
+|NVDA   |    5|WTI_Lag3      |       0.09679|
+|NVDA   |    6|NVDA_RSI_Lag5 |       0.05194|
+|NVDA   |    7|TSMC_TW_Lag2  |       0.04485|
+|NVDA   |    8|US10Y_Lag2    |       0.03777|
+|TSM    |    1|NASDAQ_Lag1   |       0.25730|
+|TSM    |    2|DXY_Lag2      |       0.14870|
+|TSM    |    3|US10Y_Lag3    |       0.13930|
+|TSM    |    4|DXY_Lag1      |       0.08499|
+|TSM    |    5|TSMC_TW_Lag2  |       0.08026|
+|TSM    |    6|US10Y_Lag1    |       0.07082|
+|TSM    |    7|TSMC_TW_Lag5  |       0.05666|
+|TSM    |    8|WTI_Lag3      |       0.03777|
+|MU     |    1|NASDAQ_Lag1   |       0.25260|
+|MU     |    2|TSMC_TW_Lag2  |       0.20540|
+|MU     |    3|US10Y_Lag3    |       0.15820|
+|MU     |    4|NFP_Event     |       0.08168|
+|MU     |    5|CPI_Event     |       0.07082|
+|MU     |    6|NASDAQ_Lag2   |       0.03777|
+|MU     |    7|DXY_Lag2      |       0.03069|
+|MU     |    8|MU_RSI_Lag3   |       0.01889|
