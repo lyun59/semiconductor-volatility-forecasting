@@ -8,7 +8,7 @@
 #'              then project y onto the span of all selected columns.
 #'   2. HDIC  - choose the path length
 #'                  k_hat = argmin_k  n log(sigma2_k) + k * w_n * log(p),
-#'              with w_n = log(n) (HDBIC), 2 (HDAIC) or 2 log log n (HDHQ).
+#'              with w_n = log(n) (HDBIC), 2 (HDAIC) or 2.01 log log n (HDHQ).
 #'   3. Trim  - keep a selected variable only if removing it increases HDIC:
 #'                  keep j_l  iff  HDIC(J_hat \ {j_l}) > HDIC(J_hat).
 #'
@@ -84,7 +84,7 @@ ohit <- function(y, X, K_max = NULL, criterion = c("HDBIC", "HDAIC", "HDHQ"),
   }
 
   K <- length(path)
-  w_n <- switch(criterion, HDBIC = log(n), HDAIC = 2, HDHQ = 2 * log(log(n)))
+  w_n <- switch(criterion, HDBIC = log(n), HDAIC = 2, HDHQ = 2.01 * log(log(n)))
   pen <- w_n * log(p)
   empty <- list(selected = integer(0), names = character(0), k_hat = 0L, path = path,
                 hdic = numeric(0), criterion = criterion)

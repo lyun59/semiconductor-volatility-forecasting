@@ -1,7 +1,7 @@
 # Out-of-sample evaluation: builds every results table from output/forecasts/ ----------
 
-MODEL_ORDER <- c("OHIT-EGARCH", "OHIT-EGARCH (HDAIC)", "OHIT-Dynamic", "ARMA-EGARCH",
-                 "EGARCH", "GARCH-N", "RiskMetrics", "Hist. Sim.")
+MODEL_ORDER <- c("OHIT-EGARCH", "OHIT-EGARCH (HDAIC)", "Twohit-EGARCH", "OHIT-Dynamic",
+                 "ARMA-EGARCH", "EGARCH", "GARCH-N", "RiskMetrics", "Hist. Sim.")
 MAIN_MODEL <- "OHIT-EGARCH"
 
 FACTOR_FAMILIES <- c(
@@ -151,6 +151,8 @@ selection_summary <- function(dg) {
     pick <- d$vars_hdbic
     top <- sort(table(pick), decreasing = TRUE)
     per_refit <- d$vars_hdbic[!duplicated(d$refit_t)] # one row per weekly re-estimation
+    disp_top <- sort(table(d$vars_dispersion), decreasing = TRUE)
+    vix_only <- grepl("^VIX_Lag[0-9]+$", d$vars_dispersion)   # single selected term, a VIX lag
     dyn <- prop.table(table(factor(d$dyn_choice,
                                    levels = c("eGARCH", "sGARCH", "gjrGARCH", "Const. var."))))
     data.frame(
@@ -168,7 +170,15 @@ selection_summary <- function(dg) {
       egarch_gamma1_size_median = stats::median(d$eg_gamma1, na.rm = TRUE),
       egarch_beta1_median = stats::median(d$eg_beta1, na.rm = TRUE),
       skew_t_shape_median = stats::median(d$eg_shape, na.rm = TRUE),
-      skew_t_skew_median = stats::median(d$eg_skew, na.rm = TRUE)
+      skew_t_skew_median = stats::median(d$eg_skew, na.rm = TRUE),
+      top_dispersion_factor = names(disp_top)[1],
+      top_dispersion_share = as.numeric(disp_top[1]) / nrow(d),
+      share_vix_in_variance = mean(grepl("(^|[|])VIX_", d$vars_dispersion)),
+      share_variance_pick_beats_null = if (is.null(d$tw_beats_null)) NA_real_ else
+        mean(as.logical(d$tw_beats_null), na.rm = TRUE),
+      share_twohit_kept_nested = if (is.null(d$tw_nested)) NA_real_ else
+        mean(as.logical(d$tw_nested), na.rm = TRUE),
+      variance_coef_median_when_vix = stats::median(d$tw_vxreg1[vix_only], na.rm = TRUE)
     )
   }))
 }
@@ -179,9 +189,13 @@ family_selection <- function(dg) {
     sets <- strsplit(ifelse(is.na(d$vars_hdaic), "", d$vars_hdaic), "|", fixed = TRUE)
     fam_sets <- lapply(sets, function(s) unique(factor_family(s)))
     bic_fam <- factor_family(d$vars_hdbic)
+    var_sets <- lapply(strsplit(ifelse(is.na(d$vars_dispersion), "", d$vars_dispersion), "|",
+                                fixed = TRUE), function(s) unique(factor_family(s)))
     data.frame(ticker = d$ticker[1], family = fams,
                share_hdbic = vapply(fams, function(f) mean(bic_fam == f, na.rm = TRUE), 0),
                share_hdaic = vapply(fams, function(f) mean(vapply(fam_sets, function(s)
+                 f %in% s, TRUE)), 0),
+               share_variance = vapply(fams, function(f) mean(vapply(var_sets, function(s)
                  f %in% s, TRUE)), 0))
   }))
 }
@@ -203,6 +217,37 @@ fallback_table <- function(fc) {
     days = nrow(d), offschedule_reestimations = sum(d$fallback == 4),
     garch_n_fallback = sum(d$fallback == 1), window_gaussian = sum(d$fallback == 2),
     error_days = sum(d$fallback == 3)))
+}
+
+# ---- Twohit-EGARCH against the main model, in and outside the COVID crash ------------
+CRISIS <- as.Date(c("2020-02-20", "2020-06-30"))   # the COVID crash and its aftermath
+
+twohit_comparison <- function(fc, model = "Twohit-EGARCH") {
+  do.call(rbind, lapply(split(fc, fc$ticker, drop = TRUE), function(d) {
+    a <- d[d$model == MAIN_MODEL, ]
+    b <- d[d$model == model, ]
+    if (!nrow(b)) return(NULL)
+    stopifnot(identical(a$date, b$date))
+    crisis <- a$date >= CRISIS[1] & a$date <= CRISIS[2]
+    cmp <- function(k) {                       # 99% tick loss, Twohit relative to main
+      la <- tick_loss(a$y[k], a$q01[k], 0.01)
+      lb <- tick_loss(b$y[k], b$q01[k], 0.01)
+      c(ratio = mean(lb) / mean(la), p = dm_test(lb, la)[["p"]])
+    }
+    all <- cmp(rep(TRUE, nrow(a)))
+    out <- cmp(!crisis)
+    inn <- cmp(crisis)
+    ratio <- b$sigma / a$sigma
+    data.frame(ticker = as.character(d$ticker[1]),
+               tick99_ratio = all[["ratio"]], tick99_dm_p = all[["p"]],
+               tick99_ratio_outside_crisis = out[["ratio"]],
+               tick99_dm_p_outside_crisis = out[["p"]],
+               tick99_ratio_crisis = inn[["ratio"]], tick99_dm_p_crisis = inn[["p"]],
+               crisis_days = sum(crisis),
+               peak_sigma_ratio = max(ratio),
+               peak_sigma_ratio_date = as.character(a$date[which.max(ratio)]),
+               sigma_cor_outside_crisis = stats::cor(a$sigma[!crisis], b$sigma[!crisis]))
+  }))
 }
 
 # ---- Headline table: one row per model across the three stocks --------------------------
@@ -262,5 +307,6 @@ run_evaluation <- function(tickers) {
   write_table(family_selection(dg), "factor_family_selection")
   write_table(top_factors(dg), "top_factors_hdbic")
   write_table(fallback_table(fc), "fallbacks")
+  write_table(twohit_comparison(fc), "twohit_vs_main")
   message("Evaluation tables written to output/tables/")
 }

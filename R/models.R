@@ -29,12 +29,14 @@ select_arma <- function(e) {
 }
 
 make_spec <- function(variance_model = "eGARCH", arma = c(0L, 0L), X = NULL,
-                      dist = "sstd", fixed = NULL) {
+                      dist = "sstd", fixed = NULL, V = NULL, start = NULL) {
   mean_model <- list(armaOrder = arma, include.mean = TRUE)
   if (!is.null(X)) mean_model$external.regressors <- X
-  args <- list(variance.model = list(model = variance_model, garchOrder = c(1, 1)),
-               mean.model = mean_model, distribution.model = dist)
+  variance <- list(model = variance_model, garchOrder = c(1, 1))
+  if (!is.null(V)) variance$external.regressors <- V   # exogenous terms in the variance
+  args <- list(variance.model = variance, mean.model = mean_model, distribution.model = dist)
   if (!is.null(fixed)) args$fixed.pars <- as.list(fixed)
+  if (!is.null(start)) args$start.pars <- as.list(start)
   do.call(rugarch::ugarchspec, args)
 }
 
@@ -101,10 +103,53 @@ predictive_row <- function(model, mu, sigma, dist, skew = NA, shape = NA, y = NA
              q975 = q[5], q99 = q[6], es025 = es, pit = pit, stringsAsFactors = FALSE)
 }
 
+# ---- Variance (dispersion) regressors: the second stage of Twohit -------------------------
+#
+# Twohit (Chiou, Guo & Ing, 2020) runs OGA+HDIC+Trim twice: on the returns for the mean
+# equation, then on the log squared first-stage residuals for the dispersion model
+#     log sigma_t^2 = a_0 + sum_j a_j z_tj.
+# The candidate z's are the same 58 lagged predictors, transformed to measure size rather
+# than direction: absolute values of returns and changes, log VIX, and the event dummies
+# as they are. The selected columns enter the EGARCH variance equation as exogenous terms,
+# standardised with the estimation window's mean and sd only.
+
+dispersion_design <- function(X) {
+  X <- as.matrix(X)
+  nm <- colnames(X)
+  event <- grepl("_Event$", nm)
+  vix <- grepl("^VIX_", nm)
+  Z <- X
+  Z[, !event] <- abs(X[, !event, drop = FALSE])
+  if (any(vix) && all(X[, vix] > 0)) Z[, vix] <- log(X[, vix, drop = FALSE])
+  Z
+}
+
+# Like Ing & Lai, the search minimises HDIC over k >= 1, so at least one variance regressor
+# is always selected; `beats_null` records whether the selected model also has a lower HDIC
+# than the empty (constant-dispersion) model.
+dispersion_selection <- function(e, X, criterion = "HDBIC") {
+  u <- log(pmax(as.numeric(e)^2, .Machine$double.eps))
+  sel <- ohit(u, dispersion_design(X), criterion = criterion)
+  n <- length(u)
+  sel$beats_null <- n * log(sum((u - mean(u))^2) / n) > min(sel$hdic)
+  sel
+}
+
+# Standardised variance regressors for the given rows of `md`, with an object's stored
+# window centre and scale.
+variance_regressors <- function(obj, md, rows) {
+  if (!length(obj$vcols)) return(NULL)
+  Z <- dispersion_design(md[rows, 2 + obj$vcols, drop = FALSE])
+  Z <- sweep(sweep(Z, 2, obj$vcenter), 2, obj$vscale, "/")
+  unname(Z)
+}
+
 # ---- Model objects ------------------------------------------------------------------------
-garch_object <- function(name, fit, variance, dist, arma, cols, fallback = 0L) {
+garch_object <- function(name, fit, variance, dist, arma, cols, fallback = 0L,
+                         vcols = integer(0), vcenter = numeric(0), vscale = numeric(0)) {
   list(name = name, kind = "garch", variance = variance, dist = dist, arma = arma,
-       cols = cols, pars = rugarch::coef(fit), fallback = fallback)
+       cols = cols, pars = rugarch::coef(fit), fallback = fallback,
+       vcols = vcols, vcenter = vcenter, vscale = vscale)
 }
 
 arfima_object <- function(name, fit, arma, cols, fallback = 0L) {
@@ -149,7 +194,8 @@ predict_object <- function(obj, md, t, window) {
       # sigma_t and mu_t depend on data up to t-1 and on x_t only, so day t's return is
       # replaced by a placeholder; the filtered values at that row are the forecasts.
       Xt <- if (length(obj$cols)) rbind(Xs, xn) else NULL
-      spec <- make_spec(obj$variance, obj$arma, Xt, obj$dist, fixed = obj$pars)
+      Vt <- variance_regressors(obj, md, c(frows, t))
+      spec <- make_spec(obj$variance, obj$arma, Xt, obj$dist, fixed = obj$pars, V = Vt)
       flt <- rugarch::ugarchfilter(spec, data = c(yf, 0), n.old = window)
       n <- length(yf) + 1
       c(mu = as.numeric(rugarch::fitted(flt))[n], sigma = as.numeric(rugarch::sigma(flt))[n])

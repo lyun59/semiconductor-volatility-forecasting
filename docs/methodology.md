@@ -83,7 +83,7 @@ Given the window's centred response `y` and candidate matrix `X` (n × p):
    `k̂ = argmin_{1 ≤ k ≤ K_n}  n log σ̂²_k + k · w_n · log p`,
 
    with `w_n = log n` (**HDBIC**, the main specification), `2` (HDAIC, sensitivity) or
-   `2 log log n` (HDHQ).
+   `2.01 log log n` (HDHQ; the constant 2.01 is the default of the `Ohit` R package).
 
 3. **Trimming.** Keep the *l*-th selected variable only if dropping it raises HDIC:
    `HDIC(Ĵ \ {ĵ_l}) > HDIC(Ĵ)`.
@@ -132,6 +132,60 @@ specification is then held fixed. The **OHIT-Dynamic** variant instead re-choose
 variance model at every re-estimation: if an ARCH-LM(5) test on the mean-equation residuals
 rejects at 5%, it takes the lowest-AIC model among sGARCH, GJR-GARCH and EGARCH (skew-t);
 otherwise it uses a constant variance (Gaussian ARMAX).
+
+### Twohit: factors in the variance equation (extension)
+
+OHIT-EGARCH lets the 58 predictors move only the conditional mean. The two-stage procedure
+of Chiou, Guo & Ing (2020), *Twohit*, also selects regressors for the scale of the errors.
+Their model is
+
+`y_t = β_0 + Σ_j β_j x_tj + η_t`,  `η_t = σ_t ε_t`,  `σ²_t = exp(α_0 + Σ_j α_j z_tj)`,
+
+where ε_t may itself be serially dependent or GARCH. Taking logs of the squared errors turns
+the dispersion model into a linear regression,
+
+`log η²_t = α_0 + E log ε²_t + Σ_j α_j z_tj + (log ε²_t − E log ε²_t)`,
+
+so OGA + HDIC + Trim can be run a second time:
+
+1. **Stage 1** (as in §2): OHIT-HDBIC on the returns; `η̂_t` are the OLS residuals.
+2. **Stage 2**: OHIT-HDBIC with response `log η̂²_t` (floored at machine epsilon) and
+   candidates `z_t` built from the same 58 lagged predictors, transformed to measure size
+   rather than direction: absolute values of the returns and changes, log VIX, and the
+   event dummies as they are ([`dispersion_design()`](../R/models.R)).
+3. The selected `z`'s, standardised with the estimation window's mean and standard deviation
+   only, enter the EGARCH equation as exogenous terms,
+
+   `log σ²_t = ω + Σ_j a_j z̃_tj + α z_{t-1} + γ (|z_{t-1}| − E|z_{t-1}|) + β log σ²_{t-1}`,
+
+   with the same ARMA order, mean regressors and skew-t errors as OHIT-EGARCH, and all
+   parameters estimated jointly by maximum likelihood. Because the regressors enter the
+   recursion (an EGARCH-X model), a lasting shift Δ in a regressor moves log σ² by
+   `a_j Δ / (1 − β)` in the long run, not by `a_j Δ` as in the paper's multiplicative
+   dispersion function. Either way the effect is log-linear, so it is extrapolated when a
+   regressor leaves the range it had in the estimation window.
+
+The Twohit-EGARCH model therefore differs from the main model only in its variance
+equation. Two simplifications relative to the paper: the HDIC penalty is the plain HDBIC
+rather than their tuned version, and the GARCH recursion, not the dispersion function
+alone, carries the volatility clustering. As in stage 1, HDBIC minimises over k ≥ 1, so at
+least one variance regressor always enters; the diagnostics record whether the selected
+regressor also beats the empty (constant-dispersion) model.
+
+**Estimation.** The Twohit-EGARCH likelihood is maximised starting from the main model's
+estimates, with the variance coefficients `a_j` starting at zero. Because the larger model
+nests the main model, its maximised likelihood can never be lower. If the optimiser ends
+below the main model's likelihood, or its forecast fails the sanity check of §4, the main
+model's solution with `a_j = 0` is kept. A first run from rugarch's default starting values
+showed why this matters. Two of TSM's weekly re-estimations converged to degenerate
+solutions. One had a lower likelihood than the main model and forecast a daily volatility
+of 23% on ordinary days in January 2022. The other had a negative size effect, and its
+forecast collapsed to 0.2% in January 2018.
+
+`tests/testthat/test-twohit.R` checks that stage 2 recovers the true variance drivers in a
+simulation, that the regressors are aligned with the forecast day exactly as in rugarch's
+own `ugarchforecast`, and that the estimate never ends below the likelihood of the main
+model it nests.
 
 ---
 
@@ -186,6 +240,7 @@ otherwise it uses a constant variance (Gaussian ARMAX).
 |---|---|---|---|---|
 | **OHIT-EGARCH** | OHIT(HDBIC) factors + ARMA | EGARCH(1,1) | skew-t | main specification |
 | OHIT-EGARCH (HDAIC) | OHIT(HDAIC) factors + ARMA | EGARCH(1,1) | skew-t | course project's penalty |
+| Twohit-EGARCH | OHIT(HDBIC) factors + ARMA | EGARCH(1,1) + Twohit-selected variance regressors | skew-t | extension: factors in the variance |
 | OHIT-Dynamic | OHIT(HDBIC) factors + ARMA | ARCH-LM → best-AIC GARCH family, else constant | skew-t / Gaussian | dynamic model selection |
 | ARMA-EGARCH | ARMA | EGARCH(1,1) | skew-t | ablation: no factors |
 | EGARCH | constant | EGARCH(1,1) | skew-t | ablation: no mean model |
@@ -252,6 +307,7 @@ re-implements it as a tested pipeline and fixes the following.
 | 9 | Failed fits were dropped and coverage used different denominators in different places | explicit fallbacks; all models scored on the same days | results were not comparable across models |
 | 10 | The factor-heterogeneity table was typed in by hand | generated from the rolling selections | reproducibility |
 | 11 | No benchmarks or formal tests; RMSE reported without a baseline; fixed vs dynamic model selection compared by coverage alone | RiskMetrics, historical simulation, GARCH-N, ablations; Kupiec/Christoffersen/Basel/ES/DM/Clark–West; timed benchmark of both procedures | "92–94% coverage" could not be judged; tail tests show the dynamic procedure is worse, not just costlier |
+| 12 | The factors could move only the conditional mean | extension: Twohit-EGARCH, a second OHIT stage that selects factors for the EGARCH variance (§3) | a factor with no return predictability might still predict volatility; here it does not help either |
 
 ---
 
@@ -274,6 +330,7 @@ re-implements it as a tested pipeline and fixes the following.
 
 * Campbell, J. Y., & Thompson, S. B. (2008). Predicting excess stock returns out of sample: Can anything beat the historical average? *Review of Financial Studies*, 21(4), 1509–1531.
 * Christoffersen, P. F. (1998). Evaluating interval forecasts. *International Economic Review*, 39(4), 841–862.
+* Chiou, H.-T., Guo, M., & Ing, C.-K. (2020). Variable selection for high-dimensional regression models with time series and heteroscedastic errors. *Journal of Econometrics*, 216(1), 118–136.
 * Clark, T. E., & West, K. D. (2007). Approximately normal tests for equal predictive accuracy in nested models. *Journal of Econometrics*, 138(1), 291–311.
 * Diebold, F. X., & Mariano, R. S. (1995). Comparing predictive accuracy. *Journal of Business & Economic Statistics*, 13(3), 253–263.
 * Engle, R. F. (1982). Autoregressive conditional heteroscedasticity with estimates of the variance of United Kingdom inflation. *Econometrica*, 50(4), 987–1007.

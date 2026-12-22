@@ -13,7 +13,7 @@ ohit_bruteforce <- function(y, X, criterion = "HDBIC", K_max = NULL) {
     r <- fit$residuals
     rss <- c(rss, sum(r^2))
   }
-  w <- switch(criterion, HDBIC = log(n), HDAIC = 2, HDHQ = 2 * log(log(n)))
+  w <- switch(criterion, HDBIC = log(n), HDAIC = 2, HDHQ = 2.01 * log(log(n)))
   hdic <- n * log(rss / n) + seq_len(K_max) * w * log(p)
   k_hat <- which.min(hdic)
   Jk <- J[seq_len(k_hat)]

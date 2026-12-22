@@ -141,25 +141,35 @@ fig_var_calibration <- function(vb, file) {
 
 # 3. Which factor families OHIT selects -------------------------------------------------
 fig_factor_selection <- function(fam, file) {
-  d <- fam
-  ord <- stats::aggregate(share_hdbic ~ family, d, mean)
-  d$family <- factor(d$family, levels = ord$family[order(ord$share_hdbic)])
-  d$lab <- ifelse(d$share_hdbic >= 0.005, sprintf("%.0f%%", 100 * d$share_hdbic), "")
-  p <- ggplot2::ggplot(d, ggplot2::aes(x = 100 * share_hdbic, y = family)) +
-    ggplot2::geom_col(fill = PAL$s1, width = 0.62) +
-    ggplot2::geom_text(ggplot2::aes(label = lab), hjust = -0.25, size = 3.1,
+  stages <- c(share_hdbic = "Mean equation (stage 1)", share_variance = "Variance equation (stage 2)")
+  stages <- stages[names(stages) %in% names(fam)]
+  d <- do.call(rbind, lapply(names(stages), function(col)
+    data.frame(ticker = fam$ticker, family = fam$family, stage = stages[[col]],
+               share = fam[[col]])))
+  ord <- stats::aggregate(share ~ family, d, sum)
+  d$family <- factor(d$family, levels = ord$family[order(ord$share)])
+  d$stage <- factor(d$stage, levels = rev(unname(stages)))
+  d$lab <- ifelse(d$share >= 0.03, sprintf("%.0f%%", 100 * d$share), "")
+  dodge <- ggplot2::position_dodge(width = 0.78)
+  p <- ggplot2::ggplot(d, ggplot2::aes(x = 100 * share, y = family, fill = stage)) +
+    ggplot2::geom_col(width = 0.74, position = dodge) +
+    ggplot2::geom_text(ggplot2::aes(label = lab), position = dodge, hjust = -0.2, size = 2.8,
                        colour = PAL$ink2, family = "Helvetica") +
     ggplot2::facet_wrap(~ticker, nrow = 1) +
-    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0, 0.22))) +
+    ggplot2::scale_fill_manual(values = stats::setNames(c(PAL$s1, PAL$s2), unname(stages)),
+                               breaks = unname(stages)) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0, 0.24))) +
     ggplot2::labs(
-      title = "What OHIT selects: share of days each factor family supplies the chosen predictor",
-      subtitle = paste("OHIT with the HDBIC penalty, re-run weekly on each 504-day window;",
-                       "58 candidate predictors (lags 1-5, event dummies)"),
+      title = "What OHIT selects for the mean and for the variance",
+      subtitle = paste("Share of out-of-sample days on which each factor family supplies a",
+                       "selected predictor. HDBIC, re-run weekly on each 504-day window;",
+                       "\nstage 2 (Twohit) runs OHIT on the log squared stage-1 residuals",
+                       "with absolute returns and changes, log VIX and event dummies"),
       x = "Share of out-of-sample days (%)", y = NULL) +
     theme_viz() +
     ggplot2::theme(panel.grid.major.y = ggplot2::element_blank(),
                    panel.spacing.x = ggplot2::unit(1.2, "lines"))
-  save_png(p, file, 10, 5.8)
+  save_png(p, file, 10, 6.6)
 }
 
 # 4. Basel traffic light: share of days in each zone ------------------------------------
@@ -173,7 +183,8 @@ fig_traffic_light <- function(bt, file) {
   red <- d[d$zone == zones[3] & d$share > 0, ]
   p <- ggplot2::ggplot(d, ggplot2::aes(x = share, y = model, fill = zone)) +
     ggplot2::geom_col(width = 0.68, colour = "white", linewidth = 0.5) +
-    ggplot2::geom_text(data = red, ggplot2::aes(x = 100, label = sprintf("%.0f%% red", share)),
+    ggplot2::geom_text(data = red, ggplot2::aes(x = 100, label = sprintf(
+                         ifelse(share < 1, "%.1f%% red", "%.0f%% red"), share)),
                        hjust = -0.12, size = 3, colour = PAL$ink, family = "Helvetica") +
     ggplot2::facet_wrap(~ticker, nrow = 1) +
     ggplot2::scale_fill_manual(values = stats::setNames(
@@ -259,6 +270,60 @@ fig_pit <- function(fc, file, models = c(MAIN_MODEL, "GARCH-N", "RiskMetrics")) 
   save_png(p, file, 10, 6.5)
 }
 
+# 7. Twohit vs the main model around the COVID crash --------------------------------------
+fig_twohit_crisis <- function(fc, file, from = as.Date("2020-01-02"), to = as.Date("2020-06-30"),
+                              models = c(MAIN_MODEL, "Twohit-EGARCH")) {
+  d <- fc[fc$model %in% models & fc$date >= from & fc$date <= to, ]
+  if (!nrow(d) || !all(models %in% d$model)) return(invisible(NULL))
+  d$model <- factor(as.character(d$model), levels = models)
+  # Panel titles: the largest ratio of the two volatility forecasts, and Twohit's 99% tick
+  # loss relative to the main model over the crisis window used in twohit_vs_main
+  info <- do.call(rbind, lapply(split(fc[fc$model %in% models, ], fc$ticker[fc$model %in% models],
+                                      drop = TRUE), function(x) {
+    a <- x[x$model == models[1], ]
+    b <- x[x$model == models[2], ]
+    r <- b$sigma / a$sigma
+    k <- a$date >= CRISIS[1] & a$date <= CRISIS[2]
+    la <- tick_loss(a$y[k], a$q01[k], 0.01)
+    lb <- tick_loss(b$y[k], b$q01[k], 0.01)
+    data.frame(ticker = as.character(x$ticker[1]), peak = max(r[k]),
+               when = a$date[k][which.max(r[k])], loss = mean(lb) / mean(la) - 1,
+               p = dm_test(lb, la)[["p"]])
+  }))
+  tk_order <- if (is.factor(fc$ticker)) levels(droplevels(fc$ticker)) else unique(fc$ticker)
+  info <- info[match(tk_order, info$ticker), ]
+  strip <- sprintf(paste0("%s  -  Twohit up to %.1f times the main forecast (%s);",
+                          "  99%% quantile loss in the crisis %+.0f%% (DM p %s)"),
+                   info$ticker, info$peak, format(info$when, "%d %b"), 100 * info$loss,
+                   fmt_p(info$p))
+  d$panel <- factor(strip[match(as.character(d$ticker), info$ticker)], levels = strip)
+  r <- d[d$model == models[1], ]
+  p <- ggplot2::ggplot(d, ggplot2::aes(x = date)) +
+    ggplot2::geom_col(data = r, ggplot2::aes(y = 100 * abs(y), fill = "Absolute daily return"),
+                      width = 0.8) +
+    ggplot2::geom_line(ggplot2::aes(y = 100 * sigma, colour = model), linewidth = 0.7) +
+    ggplot2::facet_wrap(~panel, ncol = 1, scales = "free_y") +
+    ggplot2::scale_fill_manual(values = PAL$muted) +
+    ggplot2::scale_colour_manual(values = stats::setNames(c(PAL$s1, PAL$s2), models),
+                                 labels = c(paste(models[1], "(main)"),
+                                            paste(models[2], "(a VIX lag in the variance)"))) +
+    ggplot2::scale_x_date(date_breaks = "1 month", date_labels = "%b %Y", expand = c(0.01, 0)) +
+    ggplot2::scale_y_continuous(labels = function(x) paste0(x, "%"),
+                                expand = ggplot2::expansion(mult = c(0, 0.05))) +
+    ggplot2::guides(colour = ggplot2::guide_legend(order = 1, override.aes = list(linewidth = 1.2)),
+                    fill = ggplot2::guide_legend(order = 2)) +
+    ggplot2::labs(
+      title = "With VIX in the variance equation, the forecast reacts far more strongly to a crisis",
+      subtitle = paste0("One-day volatility forecasts and absolute returns, January to June 2020. ",
+                        "VIX rose far above its range in the two-year estimation window,\n",
+                        "and Twohit's log-linear variance term extrapolated it. Crisis = ",
+                        format(CRISIS[1], "%d %b"), " to ", format(CRISIS[2], "%d %b %Y"),
+                        "; loss change negative = Twohit better."),
+      x = NULL, y = "Daily volatility and absolute return") +
+    theme_viz()
+  save_png(p, file, 10, 8)
+}
+
 make_figures <- function(tickers) {
   fc <- load_forecasts(tickers)
   dg <- load_diagnostics(tickers)
@@ -274,5 +339,6 @@ make_figures <- function(tickers) {
   fig_traffic_light(bt, "output/figures/fig4_basel_traffic_light.png")
   fig_return_predictability(fc, "output/figures/fig5_return_predictability.png")
   fig_pit(fc, "output/figures/fig6_pit_histograms.png")
+  fig_twohit_crisis(fc, "output/figures/fig7_twohit_covid.png")
   message("Figures written to output/figures/")
 }
